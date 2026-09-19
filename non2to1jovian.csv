@@ -1,0 +1,13 @@
+hostname,pl_name,sy_pnum,discoverymethod,pl_orbper,radius,mass,siniflag,planettype,joveflag,firstdelta,firstMMR
+7 CMa,7 CMa b,2,Radial Velocity,735.1,,1.85,False,N/A,1,0.016188273704258016,4:3
+7 CMa,7 CMa c,2,Radial Velocity,996.0,,0.87,False,N/A,1,0.016188273704258016,4:3
+HD 116029,HD 116029 b,2,Radial Velocity,670.0,,1.4,True,N/A,1,0.015298507462686572,4:3
+HD 116029,HD 116029 c,2,Radial Velocity,907.0,,1.27,True,N/A,1,0.015298507462686572,4:3
+HD 45364,HD 45364 b,2,Radial Velocity,225.79,,0.1893,True,N/A,1,0.019915260492788356,3:2
+HD 45364,HD 45364 c,2,Radial Velocity,345.43,,0.549,True,N/A,1,0.019915260492788356,3:2
+HD 5319,HD 5319 b,2,Radial Velocity,637.1,,1.556,True,N/A,1,0.026761889813216255,4:3
+HD 5319,HD 5319 c,2,Radial Velocity,872.2,,1.053,True,N/A,1,0.026761889813216255,4:3
+HD 99706,HD 99706 b,2,Radial Velocity,841.0,,1.23,True,N/A,1,0.013079667063020217,3:2
+HD 99706,HD 99706 c,2,Radial Velocity,1278.0,,5.69,True,N/A,1,0.013079667063020217,3:2
+Kepler-51,Kepler-51 c,4,Transit,85.312,0.803,0.013,False,Superpuff,1,0.017394973743435793,3:2
+Kepler-51,Kepler-51 d,4,Transit,130.194,0.865,0.024,False,Superpuff,1,0.017394973743435793,3:2

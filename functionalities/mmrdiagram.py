@@ -116,7 +116,7 @@ def n_and_a(body, period):
     body.n = ncalc_a(body.astar, body.m, body.mstar)
     return body
 
-def calcsysvals(body1, body2, resinfo, period=False, return_df=False):
+def calcsysvals(body1, body2, resinfo, period=False):
     '''
     Computes the delta value and Phi*cosine(phi) values for a given
     planet pair (i.e. body1 and body2).
@@ -170,41 +170,82 @@ def psi(body1, body2, resinfo, period=False):
 
     return polarvars.phi1
     
+# def quickndirty(df, a=False, verbose=False, ilocs=(0,1)):
+#     '''
+#     'Cheating' to run calcsysvals() by ensuring that all the inputs
+#     are corrected for and printing out the conditions.
+#     '''    
+#     if verbose:
+#         print(f'Do we have Pstar? {gen.existcol('Pstar', df)} \n',
+#               f'Do we have astar? {gen.existcol('astar', df)} \n',
+#               f'Do we have pomega? {not np.all(np.isnan(df['pomega']))} \n',
+#               f'Do we have lamda? {not np.all(np.isnan(df['l']))} \n')
+    
+#     if not gen.existcol('Pstar', df): df['Pstar'] = df.P
+#     if not gen.existcol('astar', df): df['astar'] = df.a
 
-existcol = lambda col, df: col in df.columns
-def quickndirty(df, a=False, verbose=False, ilocs=(0,1)):
+#     if np.all(np.isnan(df['pomega'])):
+#         df['pomega'] = df.Omega + df.omega
+#     if np.all(np.isnan(df['l'])):
+#         df['l'] = df.pomega + df.M
+
+#     inner = df.iloc[np.min(ilocs)]
+#     outer = df.iloc[np.max(ilocs)]
+    
+#     rpP = calcsysvals(inner.copy(), outer.copy(), two2one, True)
+#     rpA = calcsysvals(inner.copy(), outer.copy(), two2one, False)
+#     deltaP, psifacP = rpP.delta, Psifac(rpP.Psi, rpP.psi)
+#     deltaA, psifacA = rpA.delta, Psifac(rpA.Psi, rpA.psi)
+    
+#     if verbose:
+#         print(f'Period-calculated: delta is {deltaP} and Psi*cos(psi) is {psifacP}.')
+#         print(f'a-calculated: delta is {deltaA} and Psi*cos(psi) is {psifacA}.')
+
+#     if a: return deltaA, psifacA
+#     return deltaP, psifacP
+
+def quickndirty(df, order=(1,2), verbose=False, return_df=False):
     '''
-    'Cheating' to run calcsysvals() by ensuring that all the inputs
-    are corrected for and printing out the conditions.
+    note: makes a copy of the dataframe to allow values to be written in. 
     '''
-    if verbose:
-        print(f'Do we have Pstar? {existcol('Pstar', df)} \n',
-              f'Do we have astar? {existcol('astar', df)} \n',
-              f'Do we have pomega? {not np.all(np.isnan(df['pomega']))} \n',
-              f'Do we have lamda? {not np.all(np.isnan(df['l']))} \n')
-    
-    if not existcol('Pstar', df): df['Pstar'] = df.P
-    if not existcol('astar', df): df['astar'] = df.a
+    tstr = np.array(['For the relevant two planets, missing: ', \
+            'For period (P) or semi-major axis (a), missing: ', \
+            ''], dtype=object)
+    vstr = tstr.copy()
+    if len(df) > 2: df = df.copy()[np.isin(df.order, order)]
+    else: df = df.copy()
 
-    if np.all(np.isnan(df['pomega'])):
-        df['pomega'] = df.Omega + df.omega
-    if np.all(np.isnan(df['l'])):
-        df['l'] = df.pomega + df.M
+    if np.any(df['pomega'].isna()):
+        vstr[0] += f'{np.sum(df['pomega'].isna())} pomega(s), '
+        df['pomega'] = df['pomega'].fillna(df.Omega + df.omega) 
+    if np.any(df['l'].isna()):
+        vstr[0] += f'{np.sum(df['l'].isna())} lambda(s), '
+        df['l'] = df['l'].fillna(df.pomega + df.M)
 
-    inner = df.iloc[np.min(ilocs)]
-    outer = df.iloc[np.max(ilocs)]
-    
-    rpP = calcsysvals(inner.copy(), outer.copy(), two2one, True)
-    rpA = calcsysvals(inner.copy(), outer.copy(), two2one, False)
-    deltaP, psifacP = rpP.delta, Psifac(rpP.Psi, rpP.psi)
-    deltaA, psifacA = rpA.delta, Psifac(rpA.Psi, rpA.psi)
-    
-    if verbose:
-        print(f'Period-calculated: delta is {deltaP} and Psi*cos(psi) is {psifacP}.')
-        print(f'a-calculated: delta is {deltaA} and Psi*cos(psi) is {psifacA}.')
+    valdict = {}
+    for var, varcon in zip(['P', 'a'], [True, False]):
 
-    if a: return deltaA, psifacA
-    return deltaP, psifacP
+        if not gen.usablecol(var, df): # usable P or a?
+            vstr[1] += f'{var}'
+            continue
+        if not gen.existcol(f'{var}star', df):
+            df[f'{var}star'] = df[var]
+            vstr[0] += f'{var}star, '
+
+        inner = df.iloc[np.argmin(df.order)]
+        outer = df.iloc[np.argmax(df.order)]
+        rp = calcsysvals(inner.copy(), outer.copy(), two2one.copy(), period=varcon)
+        delta, psifac = rp.delta, Psifac(rp.Psi, rp.psi)
+        vstr[2] += f'{var}-calced: ({np.round(delta, 3)}, {np.round(psifac, 3)}).'
+        valdict[var] = (delta, psifac)
+
+    if verbose: # Handling the information parameter.
+        nomissing = ~(tstr != vstr)
+        vstr[nomissing] += 'None'
+        print('\n'.join(vstr))
+
+    if not return_df: return valdict
+    return valdict, df
 
 def mkdiagdf(time, integratedict, pardf, check=False, order=(1,2)):
     '''
@@ -264,10 +305,17 @@ def resonantbounds(delta, initialguess, zerothres, overP=None):
 
     2. Divide into three regimes. 
        - when one value is above zero (psi = 0) and the other is below.
-       - when the upper bound is closer to zero.
+       - when the upper bound is closer to zero, i.e. Psi~0
        - when both bounds are in the regime of psi = pi.
-       This requires three forms of initial guesses!
+       Requires three forms of initial guesses!!
 
+    3. Fixing the formatting to reflect the different regimes.
+       (as well as because we use Psi^2 to solve to prevent instability)
+
+    Note: the upsolve can be unstable and the guesses can trend 
+    upwards so we manually prevent that. A more versatile solution
+    would be to force downward trend but different regimes + negatives :(
+    
     delta (array): the range of delta to solve over, ought to be > deltastar
     initial guess (list): 2, 1, 2 because solver should not go too near zero.
     overP (array): previously solved solution if given.
@@ -291,8 +339,10 @@ def resonantbounds(delta, initialguess, zerothres, overP=None):
             guess = np.sqrt(initialguess[rcount])
             rcount += 1   
         else: guess = PsiBounds[i-1]
-
+            
         if i < regimes[1]: # upper close to separatrix
+            if guess[0:1] > np.sqrt(initialguess[0])[0]:
+                guess[0:1] = np.sqrt(initialguess[0])[0]
             uproot = fsolve(possolve, guess[0:1])
             downroot = fsolve(negsolve, guess[-1:])
             PsiBounds[i] = np.array([*uproot, *downroot])
@@ -478,7 +528,8 @@ class ContourParameters():
         self.sysname = sysname
         self.numpt = 10**3
         self.slicenum = 25
-        self.axbounds = 15
+        self.axbound = 15
+        self.axbounds = None
         self.set_labels = True
         self.efunc = None
         self.elevels = None
@@ -508,7 +559,7 @@ class ContourParameters():
     def contourfromdelta(self, ax, delta):
         '''
         '''
-        gridpt = np.linspace(-1*self.axbounds, self.axbounds, self.numpt)
+        gridpt = np.linspace(-1*self.axbound, self.axbound, self.numpt)
         X, Y = np.meshgrid(gridpt, gridpt)
         
         psi = np.atan2(Y, X)
@@ -546,13 +597,15 @@ class ContourParameters():
         df = pd.read_csv(sysdir('HD-82943(5000).csv'))
         '''
         dfscatter = deltaslicescatter(df, slicenum=self.slicenum)
-        gridpt = np.linspace(-1*self.axbounds, self.axbounds, self.numpt)
-        X, Y = np.meshgrid(gridpt, gridpt)
-        psi = np.atan2(Y, X)
-        Psi = np.sqrt(X**2 + Y**2)
         showtrix = (self.trixlabel).pop('show', True)
+        if self.axbounds is None: self.axbounds = np.tile(self.axbound, len(axs))
             
-        for i, ax in enumerate(axs):    
+        for i, ax in enumerate(axs):
+            gridpt = np.linspace(-1*self.axbounds[i], self.axbounds[i], self.numpt)
+            X, Y = np.meshgrid(gridpt, gridpt)
+            psi = np.atan2(Y, X)
+            Psi = np.sqrt(X**2 + Y**2)
+            
             deltabounds, scatterdata = dfscatter
             delta = np.mean(deltabounds[i])
             Hcalced = H(Psi, delta, psi)
@@ -568,6 +621,8 @@ class ContourParameters():
             alldata = Psifac(df.Psi, df.psi), df.Psi*np.sin(df.psi)
             ax.scatter(*alldata, **self.alldatamarker)
             ax.scatter(*scatterdata[i], color=self.colourlist[i], **self.subdatamarker)
+            ax.set_xlim(-1*self.axbounds[i], self.axbounds[i])
+            ax.set_ylim(-1*self.axbounds[i], self.axbounds[i])
             ax.set_title(r'$\delta$: ' + f'{np.round(deltabounds[i][0], 2)} - {np.round(deltabounds[i][-1], 2)}')
 
         for ax in axs: ax.set_xlabel(r'$\Psi \cos(\psi)$')

@@ -35,6 +35,9 @@ MISHOSTS = np.array([['55 Cnc', '55 Cnc B'], ['HD 133131 A', 'HD 133131 B'], \
 anglecols = ['pomega', 'l', 'Omega', 'omega', 'inc', 'M']
 # Columns which should be numerical depending on df format.
 numcols = np.append(np.array(['mstar', 'order', 'P', 'a', 'm', 'e']), anglecols)
+
+
+
 # The orbital elements in different configurations
 orbels = ['P', 'a', 'e', 'inc', 'Omega', 'omega', 'pomega', 'f', 'M', 'l']
 # if coplanar, Omega and omega are not well-defined: pos should be either 'M' or 'l'
@@ -44,6 +47,9 @@ planarorbels = lambda pos: ['P', 'e', 'inc', 'Omega', 'omega', pos]
 # To get the dictionaries in which we can use the validate function.
 angled = dict(zip(anglecols, np.repeat(np.pi/180, len(anglecols))))
 convertd = {'P': 1/365.25, 'm': 1/MSMJ}|angled
+
+existcol = lambda col, df: col in df.columns
+usablecol = lambda col, df: existcol(col, df) and np.all(df[col].notna())
 
 def conversion(col, convertd):
     '''
@@ -83,7 +89,7 @@ def validate(df, index=False, convertdict=convertd, numcols=numcols):
 
     df[numcols] = df[numcols].apply(pd.to_numeric)
     df = df.apply(lambda x: conversion(x, convertdict), axis=0)
-    return df 
+    return df     
 
 def timeAverage(intdict, df=None, verbose=True):
     '''

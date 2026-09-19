@@ -334,7 +334,69 @@ def getSysDiff(df, mismatchosts=gen.MISHOSTS, starname=False):
     if starname: return sysstardiff, probstars
     return sysstardiff
 
-def mmrStats(alldf, verbose=True, mismatchosts=gen.MISHOSTS):
+# def mmrStats(alldf, verbose=True, mismatchosts=gen.MISHOSTS):
+#     '''
+    
+#     '''
+#     df = rmDeltaNan(alldf)
+#     df = whichdelta(df)
+#     starN, sysC = np.unique(df.hostname, return_counts=True)
+#     sysstardiff, probstarn = getSysDiff(df, starname=True)
+#     if sysstardiff != 0:
+#         sysnum = len(starN) - sysstardiff
+#         print(f'Because both {', '.join(probstarn)} are within the DataFrame, the number of systems', \
+#               'is not interchangeable with the number of planet-hosting stars.')
+#     else: sysnum = len(starN)
+    
+#     mmrm = [mmrmasks(df, True), mmrmasks(df, False)]
+#     ## Getting the statistics for those pairs which are in resonance. 
+#     mmrdf = df[np.logical_or(*mmrm[-1])] # using overlap = False.
+#     mstarnum = len(np.unique(mmrdf.hostname))
+#     multidf = multiMMRdf(df)
+#     multistarnum = len(np.unique(multidf.hostname))
+
+#     if verbose:
+#         print(f'{len(df)} possible pairs catalogued {len(starN)} planet-hosting stars', \
+#               f'within {sysnum} systems. If overlapping, {np.sum(mmrm[0][0])} first-order', \
+#               f'versus {np.sum(mmrm[1][0])} first-order; {np.sum(mmrm[0][1])} second-order', \
+#               f'to {np.sum(mmrm[1][1])} respectively. Such resonant pairs are hosted by', \
+#               f'{mstarnum} stars within {mstarnum-getSysDiff(mmrdf, starname=False)} systems.', \
+#               f'For multi-resonant systems: {multistarnum} stars host >= 2 MMR pairs in', \
+#               f'{multistarnum-getSysDiff(multidf, starname=False)} systems with {len(multidf)}', \
+#               f'total pairs. The # stars with >= 2 pairs is {len(starN[sysC > 1])}.')
+
+#     index = ['Pairs', 'Host Stars', 'Systems', '1st Order', '2nd Order', 'Overlap 1st Order', \
+#              'Overlap 2nd Order', 'MMR Host Stars', 'MMR Systems', 'Multi-Resonant Stars', \
+#              'Multi-Resonant Systems', 'Multi-Resonant Pairs', '>= 2 Pair Host Stars']
+#     data = [len(df), len(starN), sysnum, np.sum(mmrm[1][0]), np.sum(mmrm[1][1]), \
+#             np.sum(mmrm[0][0]), np.sum(mmrm[0][1]), mstarnum, mstarnum-getSysDiff(mmrdf, starname=False), \
+#             multistarnum, multistarnum-getSysDiff(multidf, starname=False), len(multidf), \
+#             len(starN[sysC > 1])]
+
+#     nandf = alldf[np.any(alldf.isnull(), axis=1)]
+#     index.append('Nan Values'), data.append(len(nandf))
+#     ## To handle the nan-cases if they exist:~
+#     if nandf.empty:
+#         if verbose: print(f'No nan values in the original dataframe!')
+#         return pd.Series(data=data, index=index).astype(int), None    
+#     othercols = df.columns[~np.isin(df.columns, np.append(np.array(['which']), MMRCOLS))]
+#     if not othercols.empty: # Checking the cases for if there are other than the default columns.
+#         othernullm = np.any(df[othercols].isnull(), axis=1)
+#         print(f'There are the other columns {othercols}, for which {np.sum(othernullm)} rows have nan value in them.')
+    
+#     # Checking the missing pairs.
+#     mmrnan = alldf[~rmDeltaNan(alldf, mask=True)]
+#     index = index + ['Nan Delta', 'Mismatch Planet Count', 'Nan Periods']
+#     data = data + [len(mmrnan), np.sum(alldf.pnumflag > 0), np.sum(alldf.nanflag > 0)]
+#     if verbose:
+#         print(f'However, there are {len(mmrnan)} pairs for which deltas were not calculated for, this may be due to \
+#             \n 1. The catalogue planet count and catalogue number of entries misalignment: {np.sum(alldf.pnumflag > 0)} \
+#             \n 2. Missing periods from the entries: {np.sum(alldf.nanflag > 0)} pairs with one or more missing periods \
+#             \n 3. Using a mask to filter out certain planets if they do not match a given criteria.')
+    
+#     return pd.Series(data=data, index=index).astype(int), nandf
+
+def mmrStats(alldf, cat=None, verbose=True, mismatchosts=gen.MISHOSTS):
     '''
     
     '''
@@ -352,26 +414,18 @@ def mmrStats(alldf, verbose=True, mismatchosts=gen.MISHOSTS):
     ## Getting the statistics for those pairs which are in resonance. 
     mmrdf = df[np.logical_or(*mmrm[-1])] # using overlap = False.
     mstarnum = len(np.unique(mmrdf.hostname))
-    multidf = multiMMRdf(df)
-    multistarnum = len(np.unique(multidf.hostname))
 
     if verbose:
         print(f'{len(df)} possible pairs catalogued {len(starN)} planet-hosting stars', \
               f'within {sysnum} systems. If overlapping, {np.sum(mmrm[0][0])} first-order', \
               f'versus {np.sum(mmrm[1][0])} first-order; {np.sum(mmrm[0][1])} second-order', \
               f'to {np.sum(mmrm[1][1])} respectively. Such resonant pairs are hosted by', \
-              f'{mstarnum} stars within {mstarnum-getSysDiff(mmrdf, starname=False)} systems.', \
-              f'For multi-resonant systems: {multistarnum} stars host >= 2 MMR pairs in', \
-              f'{multistarnum-getSysDiff(multidf, starname=False)} systems with {len(multidf)}', \
-              f'total pairs. The # stars with >= 2 pairs is {len(starN[sysC > 1])}.')
+              f'{mstarnum} stars within {mstarnum-getSysDiff(mmrdf, starname=False)} systems.')
 
     index = ['Pairs', 'Host Stars', 'Systems', '1st Order', '2nd Order', 'Overlap 1st Order', \
-             'Overlap 2nd Order', 'MMR Host Stars', 'MMR Systems', 'Multi-Resonant Stars', \
-             'Multi-Resonant Systems', 'Multi-Resonant Pairs', '>= 2 Pair Host Stars']
+             'Overlap 2nd Order', 'MMR Host Stars', 'MMR Systems']
     data = [len(df), len(starN), sysnum, np.sum(mmrm[1][0]), np.sum(mmrm[1][1]), \
-            np.sum(mmrm[0][0]), np.sum(mmrm[0][1]), mstarnum, mstarnum-getSysDiff(mmrdf, starname=False), \
-            multistarnum, multistarnum-getSysDiff(multidf, starname=False), len(multidf), \
-            len(starN[sysC > 1])]
+            np.sum(mmrm[0][0]), np.sum(mmrm[0][1]), mstarnum, mstarnum-getSysDiff(mmrdf, starname=False)]
 
     nandf = alldf[np.any(alldf.isnull(), axis=1)]
     index.append('Nan Values'), data.append(len(nandf))
@@ -395,6 +449,38 @@ def mmrStats(alldf, verbose=True, mismatchosts=gen.MISHOSTS):
             \n 3. Using a mask to filter out certain planets if they do not match a given criteria.')
     
     return pd.Series(data=data, index=index).astype(int), nandf
+
+def chainentryformat(strarr):
+    '''
+    '''
+    sstr = [string.split('-')[0] for string in strarr]
+    last = list(strarr)[-1].split('-')
+    if len(last) > 1: sstr.append(last[-1])
+    return '-'.join(sstr)
+        
+
+def mkchaindf(sys, cols=['joveflag', 'pairname', 'pairtype', 'mmrtype']):
+    '''
+    sys = commr.copy()[commr.hostname == 'GJ 876']
+    '''
+
+    m1, m2 = mmrmasks(sys)
+    mmrval = np.full((len(sys),), 'Not', dtype=object)
+    mmrval[m1] = sys.firstMMR[m1]
+    mmrval[m2] = sys.secondMMR[m2]
+    sys['resonance'] = np.logical_or(m1, m2)
+    sys['mmrtype'] = mmrval
+    
+    m = sys['resonance']
+    chaingroup = m.ne(m.shift()).cumsum()
+    df = sys[m].groupby(chaingroup[m])[cols].agg(chainentryformat)
+
+    ## getting the number of planets and number of resonances
+    df['1st'] = np.sum(m1)
+    df['2nd'] = np.sum(m2)
+    if np.all(sys.pnumflag == 0): df['pnum'] = len(sys)+1 
+
+    return df
 
 ## Replicating the plots of Dai et al. 2024
 ABSTHRES = 0.05
@@ -584,7 +670,7 @@ def getParDF(data, cutoff, parcols, cat, syscols=CATECOLS):
     return df
 
 def getCateDF(df, mthres=gen.MTHRES, rthres=gen.RTHRES, \
-              verbose=True, returnmissing=False):
+              verbose=True, returnmissing=False, catecols=CATECOLS):
     '''
     getCateDF(rvcat, returnmissing=True, verbose=True)
     '''
@@ -592,10 +678,10 @@ def getCateDF(df, mthres=gen.MTHRES, rthres=gen.RTHRES, \
     mpln, massj, siniflag = getmass(df)
 
     ## Getting the dataframe which categories the original dataframe (df)
-    raddf = getParDF(np.array([rpln, radj]), rthres, RADCATECOLS, df)
-    massdf = getParDF(np.array([mpln, massj, siniflag]), mthres, MASSCATECOLS, df)
+    raddf = getParDF(np.array([rpln, radj]), rthres, RADCATECOLS, df, catecols)
+    massdf = getParDF(np.array([mpln, massj, siniflag]), mthres, MASSCATECOLS, df, catecols)
     ## Adding the two dataframes together!
-    catedf = raddf.merge(massdf, on=CATECOLS, how='outer')
+    catedf = raddf.merge(massdf, on=catecols, how='outer')
     if verbose:
         print(f'There are {len(raddf)} available radii and {len(massdf)} masses with an overlap of', \
               f'{np.intersect1d(rpln, mpln).shape[0]} entries; merged dataframe has {len(catedf)} planets.')
@@ -605,10 +691,26 @@ def getCateDF(df, mthres=gen.MTHRES, rthres=gen.RTHRES, \
     # Adding back in the missing entries.
     missednames = np.setdiff1d(df.pl_name, np.append(rpln, mpln))
     if verbose: print(f'{len(missednames)} planets without mass/radius: {', '.join(missednames)}!')
-    missdf = df.loc[np.isin(df.pl_name, missednames), CATECOLS]
-    return catedf.merge(missdf, on=CATECOLS, how='outer')
+    missdf = df.loc[np.isin(df.pl_name, missednames), catecols]
+    return catedf.merge(missdf, on=catecols, how='outer')
 
-def planetparstats(cat, returndf=True, **catepars):
+def limitflag(pln, vcols, df, catecols=CATECOLS):
+    '''
+    To identify the 'true' Superpuffs and Superneptunes!
+    
+    '''
+    if gen.existcol('default_flag', df):
+        m = np.logical_and(df.default_flag == 1, np.isin(df.pl_name, pln))
+    else: m = np.isin(df.pl_name, pln)
+    checkdf = df.loc[m, vcols + 'lim']
+    exlimflags = np.sum(checkdf.notna(), axis=1)
+    limflags = np.sum(checkdf[checkdf.notna()], axis=1)
+    goodm = limflags/exlimflags < 1
+
+    return np.array(df[m].pl_name)[~goodm]
+
+
+def planetparstats(cat, alldf, returndf=True, **catepars):
     '''
     how many nan values do we have?
     how many mass values do we have? how many sin(i) values do we have? have many radius values do we have?
@@ -622,24 +724,34 @@ def planetparstats(cat, returndf=True, **catepars):
     bflag = np.full((len(df),), 'N/A', dtype=object)
     bflag[np.logical_and(df.mjoveflag == 0, df.rjoveflag == 0)] = 'nonJove'
     bflag[np.logical_and(df.mjoveflag == 1, df.rjoveflag == 1)] = 'Jovian'
-    bflag[np.logical_and(df.mjoveflag == 1, df.rjoveflag == 0)] = 'Superdense'
+    bflag[np.logical_and(df.mjoveflag == 1, df.rjoveflag == 0)] = 'Super-Neptune'
     bflag[np.logical_and(df.mjoveflag == 0, df.rjoveflag == 1)] = 'Superpuff'
     bothnum = np.sum(bflag != 'N/A')
     df['planettype'] = bflag
     joveflag = np.zeros((len(df),))
     joveflag[np.logical_or(df.mjoveflag == 1, df.rjoveflag == 1)] = 1
     df['joveflag'] = joveflag.astype(int)
+
+    ## Remove those at the limit-flag as Jovians.
+    tycol = [['Super-Neptune', MASSCOLS[1:]], ['Superpuff', RADCOLS[1:]]]
+    for ptype, varcol in tycol:
+        typedf = df[df.planettype == ptype]
+        # if typedf.empty: continue
+        faketype = limitflag(typedf.pl_name, varcol, alldf)
+        df.loc[np.isin(df.pl_name, faketype), 'planettype'] = f'Fake {ptype}'
+        df.loc[np.isin(df.pl_name, faketype), 'joveflag'] = 0
     
     mdf = df.notnull()
-    masscount, radcount = np.sum(mdf.mass), np.sum(mdf.radius)     
-    jovetypes = [f'{np.sum(df.planettype == t)}/{bothnum}' for t \
-                 in ['nonJove', 'Superpuff', 'Superdense', 'Jovian']]
+    masscount, radcount = np.sum(mdf.mass), np.sum(mdf.radius)
+    ptypes = np.unique(df.planettype)
+    ptypes = ptypes[ptypes != 'N/A']
+    ptypesC = [f'{np.sum(df.planettype == t)}/{bothnum}' for t in ptypes]
     
-    index = ['Periods', 'Masses', 'Sin(i) Flag', 'Radius', 'Jovian by Mass', 'Jovian by Radius', \
-             'Non-Jovian by Both', 'Superpuff', 'Superdense', 'Jovian by Both']
+    index = ['Periods', 'Masses', 'Sin(i) Flag', 'Radius', 'Jovian by Mass', \
+             'Jovian by Radius', *ptypes]
     data = [f'{np.sum(mdf.pl_orbper)}/{len(df)}', f'{masscount}/{len(df)}', \
             f'{np.sum(df.siniflag)}/{masscount}', f'{radcount}/{len(df)}', \
-            np.sum(df.mjoveflag), np.sum(df.rjoveflag), *jovetypes]
+            np.sum(df.mjoveflag), np.sum(df.rjoveflag), *ptypesC]
     
     if not returndf: return pd.Series(data=data, index=index)
     return pd.Series(data=data, index=index), df

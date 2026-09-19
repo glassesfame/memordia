@@ -9,6 +9,7 @@
 # COLUMN disc_year:      Discovery Year
 # COLUMN disc_refname:   Discovery Reference
 # COLUMN disc_pubdate:   Discovery Publication Date
+# COLUMN disc_telescope: Discovery Telescope
 # COLUMN pl_refname:     Planetary Parameter Reference
 # COLUMN pl_orbper:      Orbital Period [days]
 # COLUMN pl_orbpererr1:  Orbital Period Upper Unc. [days]

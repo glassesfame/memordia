@@ -1,3 +1,8 @@
+import sys
+from pathlib import Path
+funcdir = str((Path(__file__).resolve()).parent)
+
+import h5py
 import copy
 import rebound
 import numpy as np
@@ -5,9 +10,10 @@ import pandas as pd
 from tqdm import tqdm
 from rebound import hash as h
 from collections import defaultdict
-
 # Functionalities written myself.
+sys.path.insert(0, funcdir)
 import general as gen
+import mmrdiagram as mm
 
 simelements = np.array(['P', 'm', 'e', 'inc', 'Omega', 'omega', 'M'])
 cosimelements = np.array(['P', 'm', 'e', 'inc', 'pomega', 'M'])
@@ -179,7 +185,7 @@ def rotatesimdf(sim, simhash, df, rotatedfelements=saveorbs, \
 
     return sim, rotated, compdf
 
-def nbodyint_whfast(sys, savevars, pns, nsteps=10**4, tmax=1000, orbdex=(0,1), expectedstart=0, verbose=True):
+def nbodyint_whfast(sys, savevars, pns, nsteps=10**4, tmax=1000, expectedstart=0):
     '''
     To get the list of the orbital element names:
     [name for name, dtype in sys.orbits()[0]._fields_]
@@ -211,7 +217,7 @@ def nbodyint_whfast(sys, savevars, pns, nsteps=10**4, tmax=1000, orbdex=(0,1), e
             
     return times, formatsave(savearr, savevars, pns)
 
-def nbodyint_ias15(sys, savevars, pns, nsteps=10**4, tmax=1000, return_timestep=False, expectedstart=0):
+def nbodyint_ias15(sys, savevars, pns, nsteps=10**4, tmax=1000, expectedstart=0, return_timestep=False):
     '''
     Integrating with ias15! We control the time because the 
     stepsize is flexible. 
@@ -242,6 +248,23 @@ def nbodyint_ias15(sys, savevars, pns, nsteps=10**4, tmax=1000, return_timestep=
     
 
 ## Plotting for the orbits!
+def getorbitbounds(sim, bounds):
+    '''
+    The bounds of the simulation depend on the semi-major
+    axis and the inclination! For the former, amax, and for
+    inclination, this defines which axis we shorten bc we
+    assume close to coplanar configurations. 
+    '''
+    if isinstance(bounds, dict): return bounds
+    if isinstance(bounds, float): bbs = (-bounds, bounds)
+    elif isinstance(bounds, tuple): bbs = bounds
+
+    amax = getbounds(sim)
+    maxinc = np.max([porbit.inc for porbit in sim.orbits()])
+    if maxinc < 10*np.pi/180 or maxinc > 170*np.pi/180:
+         return {'x': amax, 'y': amax, 'z': bbs}
+    return {'x': amax, 'y': bbs, 'z': amax}
+
 def orbitplot(sim, fig, axs, boundd):
     '''
     Visualise the initial system layout, a modification
@@ -254,9 +277,13 @@ def orbitplot(sim, fig, axs, boundd):
                                     'y': (-0.1, 0.1), \
                                     'z': (-0.1, 0.1)}
     '''
-    rebound.OrbitPlot(sim, fig=fig, ax=axs[0], projection="xz", color=True, figsize=(3, 3), periastron=True)
-    rebound.OrbitPlot(sim, fig=fig, ax=axs[1], projection="xy", color=True, figsize=(4, 4), periastron=True)
-    rebound.OrbitPlot(sim, fig=fig, ax=axs[2], projection="yz", color=True, figsize=(4, 4), periastron=True)
+    rebound.OrbitPlot(sim, fig=fig, ax=axs[0], projection="xz", \
+                      color=True, figsize=(3, 3), periastron=True)
+    rebound.OrbitPlot(sim, fig=fig, ax=axs[1], projection="xy", \
+                      color=True, figsize=(4, 4), periastron=True)
+    rebound.OrbitPlot(sim, fig=fig, ax=axs[2], projection="yz", \
+                      color=True, figsize=(4, 4), periastron=True)
+    
     axislabels = [['x', 'z'], ['x', 'y'], ['y', 'z']]
     for i in range(0, len(axs)):
         axs[i].tick_params(axis="both", length=0)
@@ -265,61 +292,162 @@ def orbitplot(sim, fig, axs, boundd):
         axs[i].set_title(f'{axislabels[i][0]}-{axislabels[i][1]} Plane')
         axs[i].set_xlim(*boundd[axislabels[i][0]])
         axs[i].set_ylim(*boundd[axislabels[i][1]]) 
-
+        
     return axs
+
 
 class SysPars():
     
-    def __init__(self, sysname):
+    def __init__(self, sysname, df):
         self.sysname = sysname
-        self.ilocs = (0, 1)
-        self.qndverbose = False
-        self.simelements = re.simelements
-        self.configverbose = False
-        self.avgverbose = False
-        self.simplot = False
-        self.boundd0 = None
-        self.boundd1 = None
-        self.integrator = 'whfast'
-        self.dt = 0.05/365.25 # days to years
-        self.saveorbs = re.saveorbs
-        self.mkcheck = False
         self.order = (1, 2)
-        self.save = False
+        self.sysdf = df
+        self.orbelements = saveorbs
+        
+        self.initvbose = False
+        self.initkey = 'P'
+        self.initsysvals = [0, 0]
+        self.initsim = None
+        self.initdf = None
+        
+        self.configvbose = False
+        self.simelements = simelements
+        self.pltsim = False
+        self.pltbounds = 0.05
+        
+        self.rotate = True
+        self.rotatvbose = False # unused as of now!
+        self.rotatsysvals = [0, 0]
+        self.rotatsim = None
+        self.rotatcmpdf = None
+        self.rotatdf = None
+
+        self.intvbose = False
+        self.integrator = 'whfast'
+        # For GJ 876, M18 use 0.15 days (d~2 days)
+        self.dt = 0.05/365.25 # days to years
+        self.intimes = [5000, 20]
+        self.intsteps = [10**5, 10**4]
+        self.intelements = saveorbs
+        self.Pstars = []
+        self.astars = []
+
+        self.checkvbose = False
+        self.dyndfs = []
+        self.savedyn = False
+        self.saveint = False
         self.savedir = lambda file: f'/home/sliu/memordia/data/systems/{file}'
 
-    def syscharacter(self, sysdf):
+    def simsetup(self, df=None):
+        '''
+        Initialise the simulation and check if plotting.
+        Return at this point if no rotation. Otherwise,
+        rotate the simulation, compare orbital elements and
+        plot depending on configuration. 
+        '''
+        if df is None: df = self.sysdf
+        sim, shash = configSim(df, self.simelements, \
+                                  verbose=self.configvbose)
+        self.initsim = sim.copy()
+        self.initdf = orbelementdf(sim, self.orbelements, shash)
+        
+        if not self.rotate:
+            if self.pltsim:
+                bbdict = getorbitbounds(sim, bounds=self.pltbounds)
+                fig, ax = gen.setupPlots((15, 5), col=3, logscale=0)
+                ax = orbitplot(sim, fig, ax, boundd=bbdict)
+                fig.tight_layout()
+                fig.show()
+
+            return sim, shash
+
+        ## Handling the situation with rotation.
+        rotate2invariant(sim)
+        self.rotatsim = sim.copy()
+        self.rotatdf = orbelementdf(sim, self.orbelements, shash)
+        self.rotatcmpdf = ((self.rotatdf).round(3)).compare((self.initdf).round(3), \
+                            align_axis='columns', result_names=('Rot', 'OG'))
+        ## Calculating the updated system values.
+        rcols = np.unique([pair[0] for pair in (self.rotatcmpdf).columns])
+        rotated = (self.sysdf).copy()
+        rotated.update(self.rotatdf[rcols])
+        self.rotatsysvals = mm.quickndirty(rotated, verbose=False, \
+                            order=self.order)[self.initkey]
+
+        if self.pltsim:
+            fig, axs = gen.setupPlots((15, 10), row=2, col=3, logscale=0)
+            bbdict = getorbitbounds(self.initsim, bounds=self.pltbounds)
+            axs[0, :] = orbitplot(self.initsim, fig, axs[0, :], boundd=bbdict)
+            bbdict = getorbitbounds(self.rotatsim, bounds=self.pltbounds)
+            axs[1, :] = orbitplot(self.rotatsim, fig, axs[1, :], boundd=bbdict)
+            fig.tight_layout()
+            fig.show()
+
+        return sim, shash
+
+    def save2h5(self, intimes, intdicts):
+        '''
+        '''
+        with h5py.File(self.savedir(f'{self.sysname}.hdf5'), 'w') as f:
+            
+            for i, (t, st) in enumerate(zip(self.intimes, self.intsteps)):
+                ngroup = f.create_group(f'{self.sysname}(t{t})(step{st})')
+                ngroup.create_dataset('t', data=intimes[i])
+                
+                if self.savedyn:
+                    dyndf = self.dyndfs[i]
+                    for col in dyndf.columns:
+                        ngroup.create_dataset(col, data=dyndf[col])
+    
+                if self.saveint:
+                    idict = intdicts[i]
+                    for pn, pdict in idict.items():
+                        planetgroup = ngroup.create_group(f'{pn}')
+                        for orbel, arr in pdict.items():
+                            planetgroup.create_dataset(orbel, data=arr)
+    
+    def syscharacter(self):
         '''
         gjdf = gen.validate(table[table.sysname == 'GJ 876'].copy(), \
                       index=True, convertdict=gjconvert)
+
+        get the initial characterisation
+        set up the simulation
+        perform the integration as necessary
         '''
-        diagvals = np.zeros((4, 2))
-        diagdf = sysdf.copy()
-        diagvals[0] = mm.quickndirty(diagdf, verbose=self.qndverbose, ilocs=self.ilocs)
-    
+
+        initsysvals, diagdf = mm.quickndirty(self.sysdf, verbose=self.initvbose, \
+                                             order=self.order, return_df=True)
+        self.initsysvals = initsysvals[self.initkey]
         ## Initialising the simulation
-        sim, shash = re.configSim(diagdf, self.simelements, verbose=self.configverbose)
-        sim, rotated, rotcom = re.rotatesimdf(sim, shash, diagdf, plot=self.simplot, \
-                                         boundd0=self.boundd0, boundd1=self.boundd1)
-        diagvals[1] = mm.quickndirty(rotated.copy(), ilocs=self.ilocs)
+        sim, shash = self.simsetup(diagdf)
         sim.integrator = self.integrator
         sim.dt = self.dt # days to years
-    
-        time5000, intdict5000 = re.nbodyint_whfast(sim.copy(), self.saveorbs, list(shash.keys()),\
-                                                   nsteps=10**5, tmax=5000)
-        time20, intdict20 = re.nbodyint_whfast(sim.copy(), self.saveorbs, list(shash.keys()), tmax=20)
-        diagvals[2] = mm.quickndirty(gen.timeAverage(intdict5000, df=diagdf.copy(), \
-                                    verbose=self.avgverbose), ilocs=self.ilocs)
-        diagvals[-1] = mm.quickndirty(gen.timeAverage(intdict5000, df=rotated.copy(), \
-                                      verbose=self.avgverbose), ilocs=self.ilocs)
-        gen.timeAverage(intdict20, verbose=self.avgverbose)
-        longdf = mm.mkdiagdf(time5000, intdict5000, sysdf, check=self.mkcheck, order=self.order)
-        shortdf = mm.mkdiagdf(time20, intdict20, sysdf, check=self.mkcheck, order=self.order)
-        if self.save:
-            longdf.to_csv(self.savedir(f'{self.sysname}(5000).csv'))
-            shortdf.to_csv(self.savedir(f'{self.sysname}(20).csv'))
-    
-        return diagvals, (time5000, intdict5000), (time20, intdict20)
+
+        intimes = []
+        intdicts = []
+        for i, (tmax, steps) in enumerate(zip(self.intimes, self.intsteps)):
+
+            if self.intvbose:
+                print(f'Starting integration {i+1}/{len(self.intimes)},' \
+                      f' {self.integrator} up to {tmax} with {int(steps)}!')
+        
+            t, idict = nbodyint_whfast(sim.copy(), self.intelements, \
+                        list(shash.keys()), nsteps=steps, tmax=tmax)
+            intimes.append(t)
+            intdicts.append(idict)
+            astar, Pstar = gen.timeAverage(idict, verbose=self.intvbose)
+            (self.Pstars).append(Pstar)
+            (self.astars).append(astar)
+
+            ddf = mm.mkdiagdf(t, idict, self.sysdf, check=self.checkvbose, \
+                              order=self.order)
+            (self.dyndfs).append(ddf)
+            # savefile = self.savedir(f'{self.sysname}({int(tmax)}).csv')
+            # if self.savecalc: ddf.to_csv(savefile)
+
+        if self.saveint or self.savedyn: self.save2h5(intimes, intdicts)
+        return intimes, intdicts
 
 
 formatd = {'marker':'.', 's':1, 'bcolour':'tab:blue', \
