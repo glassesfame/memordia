@@ -3,12 +3,12 @@ from pathlib import Path
 funcdir = str((Path(__file__).resolve()).parent)
 
 import cmath
-import matplotlib
+# import matplotlib
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
+# import matplotlib.pyplot as plt
 from scipy.optimize import fsolve
-from collections import defaultdict
+# from collections import defaultdict
 
 sys.path.insert(0, funcdir)
 import general as gen
@@ -169,83 +169,32 @@ def psi(body1, body2, resinfo, period=False):
     polarvars = reducingtrans(A, B, resvars)
 
     return polarvars.phi1
-    
-# def quickndirty(df, a=False, verbose=False, ilocs=(0,1)):
-#     '''
-#     'Cheating' to run calcsysvals() by ensuring that all the inputs
-#     are corrected for and printing out the conditions.
-#     '''    
-#     if verbose:
-#         print(f'Do we have Pstar? {gen.existcol('Pstar', df)} \n',
-#               f'Do we have astar? {gen.existcol('astar', df)} \n',
-#               f'Do we have pomega? {not np.all(np.isnan(df['pomega']))} \n',
-#               f'Do we have lamda? {not np.all(np.isnan(df['l']))} \n')
-    
-#     if not gen.existcol('Pstar', df): df['Pstar'] = df.P
-#     if not gen.existcol('astar', df): df['astar'] = df.a
 
-#     if np.all(np.isnan(df['pomega'])):
-#         df['pomega'] = df.Omega + df.omega
-#     if np.all(np.isnan(df['l'])):
-#         df['l'] = df.pomega + df.M
-
-#     inner = df.iloc[np.min(ilocs)]
-#     outer = df.iloc[np.max(ilocs)]
-    
-#     rpP = calcsysvals(inner.copy(), outer.copy(), two2one, True)
-#     rpA = calcsysvals(inner.copy(), outer.copy(), two2one, False)
-#     deltaP, psifacP = rpP.delta, Psifac(rpP.Psi, rpP.psi)
-#     deltaA, psifacA = rpA.delta, Psifac(rpA.Psi, rpA.psi)
-    
-#     if verbose:
-#         print(f'Period-calculated: delta is {deltaP} and Psi*cos(psi) is {psifacP}.')
-#         print(f'a-calculated: delta is {deltaA} and Psi*cos(psi) is {psifacA}.')
-
-#     if a: return deltaA, psifacA
-#     return deltaP, psifacP
-
-def quickndirty(df, order=(1,2), verbose=False, return_df=False):
+def quickndirty(df, order=(1,2), verbose=False):
     '''
-    note: makes a copy of the dataframe to allow values to be written in. 
+    Removed return_df because it truncated to the two relevant
+    planets rather than accounting for the whole system. 
     '''
+
+    if len(df) > 2: df = df[np.isin(df.order, order)]
+    
     tstr = np.array(['For the relevant two planets, missing: ', \
-            'For period (P) or semi-major axis (a), missing: ', \
-            ''], dtype=object)
-    vstr = tstr.copy()
-    if len(df) > 2: df = df.copy()[np.isin(df.order, order)]
-    else: df = df.copy()
-
-    if np.any(df['pomega'].isna()):
-        vstr[0] += f'{np.sum(df['pomega'].isna())} pomega(s), '
-        df['pomega'] = df['pomega'].fillna(df.Omega + df.omega) 
-    if np.any(df['l'].isna()):
-        vstr[0] += f'{np.sum(df['l'].isna())} lambda(s), '
-        df['l'] = df['l'].fillna(df.pomega + df.M)
-
+           'For period (P) or semi-major axis (a), missing: ', \
+           ''], dtype=object)
+    df, vstr = gen.treatdf(df.copy(), tstr=tstr)
+    
     valdict = {}
     for var, varcon in zip(['P', 'a'], [True, False]):
-
-        if not gen.usablecol(var, df): # usable P or a?
-            vstr[1] += f'{var}'
-            continue
-        if not gen.existcol(f'{var}star', df):
-            df[f'{var}star'] = df[var]
-            vstr[0] += f'{var}star, '
-
         inner = df.iloc[np.argmin(df.order)]
         outer = df.iloc[np.argmax(df.order)]
         rp = calcsysvals(inner.copy(), outer.copy(), two2one.copy(), period=varcon)
         delta, psifac = rp.delta, Psifac(rp.Psi, rp.psi)
-        vstr[2] += f'{var}-calced: ({np.round(delta, 3)}, {np.round(psifac, 3)}).'
+        vstr[2] += f"{var}-calced: ({np.round(delta, 3)}, {np.round(psifac, 3)})."
         valdict[var] = (delta, psifac)
 
-    if verbose: # Handling the information parameter.
-        nomissing = ~(tstr != vstr)
-        vstr[nomissing] += 'None'
-        print('\n'.join(vstr))
+    if verbose: print('\n'.join(vstr))
 
-    if not return_df: return valdict
-    return valdict, df
+    return valdict
 
 def mkdiagdf(time, integratedict, pardf, check=False, order=(1,2)):
     '''
@@ -264,7 +213,7 @@ def mkdiagdf(time, integratedict, pardf, check=False, order=(1,2)):
     dflist = []
     for row in pardf.itertuples():
         if row.order in order: # e.g. GJ 876 has four planets.
-            df = pd.DataFrame(integratedict[row.Index], index=time)
+            df = pd.DataFrame(integratedict[row.planet], index=time)
             df['astar'], df['Pstar'] = np.mean(df['a']), np.mean(df['P'])
             df['mstar'], df['m'] = row.mstar, row.m
             if check: gen.checkangles(df)
@@ -301,16 +250,16 @@ def equiPsi(deltas):
 def resonantbounds(delta, initialguess, zerothres, overP=None):
     '''
     1. Calculate the value of the Hamiltonian on the separatrix
-       i.e. Htrix =  -(Psi-delta)^2 - (2*Psi)^(1/2)*np.cos(psi)
+        i.e. Htrix =  -(Psi-delta)^2 - (2*Psi)^(1/2)*np.cos(psi)
 
     2. Divide into three regimes. 
-       - when one value is above zero (psi = 0) and the other is below.
-       - when the upper bound is closer to zero, i.e. Psi~0
-       - when both bounds are in the regime of psi = pi.
-       Requires three forms of initial guesses!!
+        - when one value is above zero (psi = 0) and the other is below.
+        - when the upper bound is closer to zero, i.e. Psi~0
+        - when both bounds are in the regime of psi = pi.
+        Requires three forms of initial guesses!!
 
     3. Fixing the formatting to reflect the different regimes.
-       (as well as because we use Psi^2 to solve to prevent instability)
+        (as well as because we use Psi^2 to solve to prevent instability)
 
     Note: the upsolve can be unstable and the guesses can trend 
     upwards so we manually prevent that. A more versatile solution
@@ -370,8 +319,8 @@ def getdiagrambounds(deltas, initialguess, zerothres):
     truncdelta = deltas[deltas > deltastar]
     stable1psifac = Psifac(np.append(underP, overP[:, 0]), np.pi)
     bounddict = {'stable1': (deltas, stable1psifac), \
-          'stable2': (truncdelta, Psifac(overP[:, 2], 0)), \
-          'unstable': (truncdelta, Psifac(overP[:, 1], 0))} 
+        'stable2': (truncdelta, Psifac(overP[:, 2], 0)), \
+        'unstable': (truncdelta, Psifac(overP[:, 1], 0))} 
     
     # Calculating the bounds of libration as given by the separatrix
     bounds = resonantbounds(truncdelta, initialguess, zerothres, overP=overP)
@@ -386,7 +335,7 @@ class DiagramParameters():
 
         self.numpt = 10**3
         self.defaultcolours = ['#E40303', '#FF8C00', '#FFED00', '#008026', \
-                               '#004DFF', '#750787', '#FFAFC8', '#74D7EE', '#613915']
+                            '#004DFF', '#750787', '#FFAFC8', '#74D7EE', '#613915']
         self.colours = self.getcolours(len(sysnames))
         self.pairvals = pairvals
         if len(sysnames) > 0: self.sysnames = sysnames
@@ -472,7 +421,7 @@ class StructureDiagram(DiagramParameters):
         How we add the labels to our scatter points.
         '''
         if self.offset is not None: offset = self.offset
-        else: offset = np.tile(np.array([10, -15]), ((len(deltas), 1)))
+        else: offset = np.tile(np.array([10, -15]), ((len(self.sysnames), 1)))
     
         for i, xy in enumerate(self.pairvals):
             ax.annotate(self.sysnames[i], xy=xy, xytext=offset[i], **self.annotatedict)
@@ -585,7 +534,8 @@ class ContourParameters():
         ax = self.contourfromdelta(ax, delta)
         alldata = Psifac(df.Psi, df.psi), df.Psi*np.sin(df.psi)
         ax.scatter(*alldata, **self.alldatamarker)
-        ax.set_title(f'{self.sysname} with {r'$\delta\sim$'}{np.round(delta, 2)}')
+        templabel = r'$\delta\sim$'
+        ax.set_title(f"{self.sysname} with {templabel}{np.round(delta, 2)}")
         if self.set_labels:
             ax.set_xlabel(r'$\Psi \cos(\psi)$')
             ax.set_ylabel(r'$\Psi \sin(\psi)$')
@@ -623,7 +573,7 @@ class ContourParameters():
             ax.scatter(*scatterdata[i], color=self.colourlist[i], **self.subdatamarker)
             ax.set_xlim(-1*self.axbounds[i], self.axbounds[i])
             ax.set_ylim(-1*self.axbounds[i], self.axbounds[i])
-            ax.set_title(r'$\delta$: ' + f'{np.round(deltabounds[i][0], 2)} - {np.round(deltabounds[i][-1], 2)}')
+            ax.set_title(r'$\delta$: ' + f"{np.round(deltabounds[i][0], 2)} - {np.round(deltabounds[i][-1], 2)}")
 
         for ax in axs: ax.set_xlabel(r'$\Psi \cos(\psi)$')
         axs[0].set_ylabel(r'$\Psi \sin(\psi)$')

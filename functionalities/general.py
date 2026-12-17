@@ -89,7 +89,41 @@ def validate(df, index=False, convertdict=convertd, numcols=numcols):
 
     df[numcols] = df[numcols].apply(pd.to_numeric)
     df = df.apply(lambda x: conversion(x, convertdict), axis=0)
-    return df     
+    return df
+
+def treatdf(df, tstr=None, verbose=False):
+    '''
+    '''
+    if tstr is None:
+        tstr = np.array([f"For {len(df)} planets, missing: ", \
+            'For period (P) or semi-major axis (a), missing: '], \
+            dtype=object)      
+    vstr = tstr.copy()
+    
+    if np.any(df['pomega'].isna()):
+        vstr[0] += f"{np.sum(df['pomega'].isna())} pomega(s), "
+        df['pomega'] = df['pomega'].fillna(df.Omega + df.omega) 
+    if np.any(df['l'].isna()):
+        vstr[0] += f"{np.sum(df['l'].isna())} lambda(s), "
+        df['l'] = df['l'].fillna(df.pomega + df.M)
+        
+    for var in ['P', 'a']:
+        if not usablecol(var, df): vstr[1] += f"{var}"        
+        if not existcol(f"{var}star", df):
+            df[f"{var}star"] = df[var]
+            vstr[0] += f"{var}star, "
+    
+    nomissing = ~(tstr != vstr)
+    vstr[nomissing] += 'None'
+    if verbose: print('\n'.join(vstr))
+    
+    return df, vstr
+
+def venn(a, b):
+    '''
+    Returns intersection, a unique values, b unique values.
+    '''
+    return np.intersect1d(a, b), np.setdiff1d(a, b), np.setdiff1d(b, a)
 
 def timeAverage(intdict, df=None, verbose=True):
     '''
@@ -183,9 +217,9 @@ def plotSpecs(ax, logscale):
     logscale: can be an integer or a list.
     '''
     ax.tick_params(direction='in', which='major', bottom=True, top=True, \
-                   left=True, right=True, length=10, width=2)
+                left=True, right=True, length=10, width=2)
     ax.tick_params(direction='in', which='minor', bottom=True, top=True,  \
-                   left=True, right=True, length=4, width=2)
+                left=True, right=True, length=4, width=2)
 
     if logscale==1:
         ax.set_xscale('log')
@@ -238,3 +272,48 @@ def setupPlots(sizeTuple, row=1, col=2, logscale=1, fontsize=16, scalar=True, **
             ax.yaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
     
     return fig, axs
+
+def getLims(arr):
+    '''
+    To return where the bins should begin by the minimum value
+    and where the bin range should end by the maximum value.
+    '''
+    return np.min(arr), np.max(arr)
+
+def logBins(dMin, dMax, binNum):
+    '''
+    Return the bin edges in logarithmic intervals. 
+    '''
+    return np.logspace(np.log10(dMin), np.log10(dMax), binNum+1)
+
+def linBins(dMin, dMax, binNum):
+    '''
+    Return the bin edges in linear intervals. 
+    '''
+    return np.linspace(dMin, dMax, binNum+1)
+
+def gethist(dataarr, bins=None, log=False, normalise=False):
+    '''
+    '''
+    if bins is None: bins = 35
+    if isinstance(bins, float) or isinstance(bins, int):
+        if log: bins = logBins(*getLims(dataarr), bins)
+        else: bins = linBins(*getLims(dataarr), bins)
+    
+    hist, binE = np.histogram(dataarr, bins=bins)
+    if normalise: hist = hist/np.sum(hist)
+    return hist, binE
+    
+def plothist(dataarr, ax, bins=None, normalise=False, log=True, **formatdict):
+    '''
+    if bins is None: bins = 35
+    if isinstance(bins, float) or isinstance(bins, int):
+        bins = logBins(*getLims(dataarr), bins)
+    
+    hist, binE = np.histogram(dataarr, bins=bins)
+    if normalise: hist = hist/np.sum(hist)
+    '''
+    hist, binE = gethist(dataarr, bins=bins, log=log, normalise=normalise)
+    ax.hist(binE[:-1], binE, weights=hist, **formatdict)
+    
+    return ax

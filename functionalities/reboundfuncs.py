@@ -8,7 +8,6 @@ import rebound
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
-from rebound import hash as h
 from collections import defaultdict
 # Functionalities written myself.
 sys.path.insert(0, funcdir)
@@ -37,7 +36,7 @@ def checkOrbNaN(row, orbels):
     
     return orbels
 
-def configSim(df, orbel, returnhash=True, verbose=True, units=('AU', 'yr', 'Msun')):
+def configSim(df, orbel, verbose=True, units=('AU', 'yr', 'Msun')):
     '''
     Setting up our simulation and filtering for the correct
     rows within our dataframe (df) by sysname (str).
@@ -53,7 +52,6 @@ def configSim(df, orbel, returnhash=True, verbose=True, units=('AU', 'yr', 'Msun
 
     sim = rebound.Simulation()
     sim.units = units
-    hashmap = {}
     if verbose:
         print(f'Our units are {units} and G = {sim.G}.')
 
@@ -65,11 +63,10 @@ def configSim(df, orbel, returnhash=True, verbose=True, units=('AU', 'yr', 'Msun
     # Loop through to add the particles (planets) to the simulation.
     for i, (idx, row) in enumerate(df.iterrows()):        
         if len(sim.particles) < 1: # Adding the star
-            
             if verbose: # The only parameter considered is mass.
                 print(f'Added star with m = {row.mstar} Msun.')
-            sim.add(m=row.mstar, hash='star')
-            # hashmap['star'] = h('star')
+            sim.add(m=row.mstar, name='star')
+
         checkedarr = checkOrbNaN(row, orbel[i])
         orbdict = row[checkedarr].to_dict()
         
@@ -81,13 +78,10 @@ def configSim(df, orbel, returnhash=True, verbose=True, units=('AU', 'yr', 'Msun
                 printstr += f'\n {key} = {np.round(val, int(decpoint))}'
             print(printstr) 
 
-        orbdict['hash'] = idx
-        hashmap[idx] = h(idx)
+        orbdict['name'] = row.planet
         sim.add(**orbdict) # Adding planet based on orbital elements
   
     sim.move_to_com() 
-    if returnhash: return sim, hashmap
-        
     return sim
 
 def getbounds(sim, buff=1.1):
@@ -99,29 +93,21 @@ def getbounds(sim, buff=1.1):
     maxdis = sim.orbits()[outeridx].a*(1 + sim.orbits()[outeridx].e)    
     return -buff*maxdis, buff*maxdis
 
-def orbelementdf(sim, orbels, hashmap=None, indexstr=''):
+def orbelementdf(sim, orbels, pnames=None):
     '''
     Can account for the case where we do not have particle names.
     Otherwise, we need a dictionary or list/array/tuple of names.
     Getting the orbital elements specified by orbels from the sim.
 
     sim: rebound simulation
-    hashmap (list, np array, dict): names of particles or dictionary
+    pnames (list, np array): names of particles, i.e. np.array(row.planet)
     orbels (list or np array): the names of the particles. 
-    indexstr (str): to distingish dataframes if necessary
     '''
 
     angmom = sim.angular_momentum()
 
-    if hashmap is None:
-        particles = sim.particles[1:]
-        pnames = np.arange(1, len(particles)+1)
-    else:
-        if isinstance(hashmap, dict):
-            pnames = list(hashmap.keys())
-        elif isinstance(x, (list, tuple, np.ndarray)):
-            pnames = hashmap
-        particles = [sim.particles[name] for name in pnames]        
+    if pnames is None: pnames = np.arange(1, len(particles)+1)
+    particles = [sim.particles[name] for name in pnames]        
 
     for i, particle in enumerate(particles):
         porb = particle.orbit() # default is Jacobi!
@@ -262,7 +248,7 @@ def getorbitbounds(sim, bounds):
     amax = getbounds(sim)
     maxinc = np.max([porbit.inc for porbit in sim.orbits()])
     if maxinc < 10*np.pi/180 or maxinc > 170*np.pi/180:
-         return {'x': amax, 'y': amax, 'z': bbs}
+        return {'x': amax, 'y': amax, 'z': bbs}
     return {'x': amax, 'y': bbs, 'z': amax}
 
 def orbitplot(sim, fig, axs, boundd):
@@ -336,6 +322,7 @@ class SysPars():
         self.dyndfs = []
         self.savedyn = False
         self.saveint = False
+        self.savename = ''
         self.savedir = lambda file: f'/home/sliu/memordia/data/systems/{file}'
 
     def simsetup(self, df=None):
@@ -346,10 +333,9 @@ class SysPars():
         plot depending on configuration. 
         '''
         if df is None: df = self.sysdf
-        sim, shash = configSim(df, self.simelements, \
-                                  verbose=self.configvbose)
+        sim = configSim(df, self.simelements, verbose=self.configvbose)
         self.initsim = sim.copy()
-        self.initdf = orbelementdf(sim, self.orbelements, shash)
+        self.initdf = orbelementdf(sim, self.orbelements, np.array(df.planet))
         
         if not self.rotate:
             if self.pltsim:
@@ -359,12 +345,12 @@ class SysPars():
                 fig.tight_layout()
                 fig.show()
 
-            return sim, shash
+            return sim
 
         ## Handling the situation with rotation.
         rotate2invariant(sim)
         self.rotatsim = sim.copy()
-        self.rotatdf = orbelementdf(sim, self.orbelements, shash)
+        self.rotatdf = orbelementdf(sim, self.orbelements, np.array(df.planet))
         self.rotatcmpdf = ((self.rotatdf).round(3)).compare((self.initdf).round(3), \
                             align_axis='columns', result_names=('Rot', 'OG'))
         ## Calculating the updated system values.
@@ -383,7 +369,7 @@ class SysPars():
             fig.tight_layout()
             fig.show()
 
-        return sim, shash
+        return sim
 
     def save2h5(self, intimes, intdicts):
         '''
@@ -415,12 +401,21 @@ class SysPars():
         set up the simulation
         perform the integration as necessary
         '''
+        
+        self.initdf, sysinfo = gen.treatdf(self.sysdf)
+        df = self.initdf[np.isin(self.initdf.order, self.order)]
+        inner = df.iloc[np.argmin(df.order)]
+        outer = df.iloc[np.argmax(df.order)]
 
-        initsysvals, diagdf = mm.quickndirty(self.sysdf, verbose=self.initvbose, \
-                                             order=self.order, return_df=True)
-        self.initsysvals = initsysvals[self.initkey]
+        rp = mm.calcsysvals(inner.copy(), outer.copy(), \
+            mm.two2one.copy(), period=(self.initkey == 'P'))
+        delta, psifac = rp.delta, mm.Psifac(rp.Psi, rp.psi)
+        self.initsysvals = [delta, psifac]
+        if self.initvbose: print('\n'.join(sysinfo), \
+            f"\n{self.initkey}-calced: ({np.round(delta, 3)}, {np.round(psifac, 3)}).")
+        
         ## Initialising the simulation
-        sim, shash = self.simsetup(diagdf)
+        sim = self.simsetup(self.initdf)
         sim.integrator = self.integrator
         sim.dt = self.dt # days to years
 
@@ -433,7 +428,7 @@ class SysPars():
                       f' {self.integrator} up to {tmax} with {int(steps)}!')
         
             t, idict = nbodyint_whfast(sim.copy(), self.intelements, \
-                        list(shash.keys()), nsteps=steps, tmax=tmax)
+                       np.array((self.sysdf).planet), nsteps=steps, tmax=tmax)
             intimes.append(t)
             intdicts.append(idict)
             astar, Pstar = gen.timeAverage(idict, verbose=self.intvbose)

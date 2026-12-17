@@ -209,7 +209,7 @@ def sysMMRdf(sys, infodict={'pairname': 'pl_name'}):
     sys = sys.sort_values('pl_orbper', ascending=False)
     for mmrcol, syscol in infodict.items():
         pairarr = fpairs(sys[syscol]).astype(str)
-        df[mmrcol] = np.array(['-'.join(pair) for pair in pairarr])
+        df[mmrcol] = np.array(['<->'.join(pair) for pair in pairarr])
 
     ## Handling the periods!
     periodp = np.array(fpairs(sys.pl_orbper), dtype=float)        
@@ -719,6 +719,10 @@ def planetparstats(cat, alldf, returndf=True, **catepars):
     distribution plot of mass, radius and orbital period if we have greater than 100 values.
 
     also we want to add a jove flag column
+    For Jovian by mass and radius, this is a fraction of the total number of Jovians.
+    Because there is overlap (i.e. planets with both mass and radius, this sums to 
+    > 1). For the types of planets, this is a fraction of the planets which have both 
+    mass and radius categorised. 
     '''
     df = getCateDF(cat, **catepars)
     bflag = np.full((len(df),), 'N/A', dtype=object)
@@ -729,7 +733,8 @@ def planetparstats(cat, alldf, returndf=True, **catepars):
     bothnum = np.sum(bflag != 'N/A')
     df['planettype'] = bflag
     joveflag = np.zeros((len(df),))
-    joveflag[np.logical_or(df.mjoveflag == 1, df.rjoveflag == 1)] = 1
+    jm = np.logical_or(df.mjoveflag == 1, df.rjoveflag == 1)
+    joveflag[jm] = 1
     df['joveflag'] = joveflag.astype(int)
 
     ## Remove those at the limit-flag as Jovians.
@@ -751,7 +756,8 @@ def planetparstats(cat, alldf, returndf=True, **catepars):
              'Jovian by Radius', *ptypes]
     data = [f'{np.sum(mdf.pl_orbper)}/{len(df)}', f'{masscount}/{len(df)}', \
             f'{np.sum(df.siniflag)}/{masscount}', f'{radcount}/{len(df)}', \
-            np.sum(df.mjoveflag), np.sum(df.rjoveflag), *ptypesC]
+            f'{np.sum(df.mjoveflag)}/{np.sum(jm)}', f'{np.sum(df.rjoveflag)}/{np.sum(jm)}', \
+            *ptypesC]
     
     if not returndf: return pd.Series(data=data, index=index)
     return pd.Series(data=data, index=index), df
